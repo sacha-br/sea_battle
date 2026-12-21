@@ -1,33 +1,40 @@
-<script setup>
+<script setup lang="ts">
 import { computed } from 'vue';
-import { SIZE, LETTERS } from '../game/config.js';
-import { canPlaceShip } from '../game/board.js';
+import { SIZE, LETTERS } from '../game/config';
+import { canPlaceShip } from '../game/board';
+import type { CellValue, Coord, Grid, Ship } from '../game/types';
 
-const props = defineProps({
-  title: String,
-  grid: Array,
-  ships: Array,
-  isEnemy: Boolean,
-  isPlacing: Boolean,
-  hoverPos: Object,
-  placingLength: Number,
-  isVertical: Boolean
-});
+const props = defineProps<{
+  title: string;
+  grid: Grid;
+  ships: Ship[];
+  isEnemy: boolean;
+  isPlacing?: boolean;
+  hoverPos?: Coord | null;
+  placingLength?: number | null;
+  isVertical?: boolean;
+}>();
 
-const emit = defineEmits(['shot', 'place', 'hover', 'leave', 'rotate']);
+const emit = defineEmits<{
+  shot: [r: number, c: number];
+  place: [r: number, c: number];
+  hover: [r: number, c: number];
+  leave: [];
+  rotate: [];
+}>();
 
-// Вычисляем клетки предпросмотра реактивно
 const previewMap = computed(() => {
-  const map = new Map();
+  const map = new Map<string, string>();
   if (!props.isPlacing || !props.hoverPos || !props.placingLength) return map;
 
   const { r: row, c: col } = props.hoverPos;
-  const valid = canPlaceShip(props.grid, row, col, props.placingLength, props.isVertical);
+  const vertical = Boolean(props.isVertical);
+  const valid = canPlaceShip(props.grid, row, col, props.placingLength, vertical);
   const className = valid ? 'preview-valid' : 'preview-invalid';
 
   for (let i = 0; i < props.placingLength; i++) {
-    const r = props.isVertical ? row + i : row;
-    const c = props.isVertical ? col : col + i;
+    const r = vertical ? row + i : row;
+    const c = vertical ? col : col + i;
     if (r >= 0 && r < SIZE && c >= 0 && c < SIZE) {
       map.set(`${r}-${c}`, className);
     }
@@ -35,7 +42,7 @@ const previewMap = computed(() => {
   return map;
 });
 
-function getCellClasses(r, c, cellData) {
+function getCellClasses(r: number, c: number, cellData: CellValue): string[] {
   const classes = ['cell'];
   if (cellData === 'miss') {
     classes.push('miss');
@@ -55,7 +62,7 @@ function getCellClasses(r, c, cellData) {
   return classes;
 }
 
-function handleCellClick(r, c) {
+function handleCellClick(r: number, c: number): void {
   if (props.isEnemy) emit('shot', r, c);
   else if (props.isPlacing) emit('place', r, c);
 }
@@ -66,7 +73,7 @@ function handleCellClick(r, c) {
     <div class="board-title">{{ title }}</div>
     <div
       class="grid"
-      :class="{ placing: !isEnemy && isPlacing }"
+      :class="{ enemy: isEnemy, placing: !isEnemy && isPlacing }"
       @mouseleave="!isEnemy && isPlacing && emit('leave')"
     >
       <div class="label"></div>

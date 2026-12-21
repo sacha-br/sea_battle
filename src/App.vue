@@ -1,43 +1,43 @@
-<script setup>
+<script setup lang="ts">
 import { ref, computed, onMounted, onUnmounted } from 'vue';
-import { SHIPS_CONFIG } from './game/config.js';
+import { SHIPS_CONFIG } from './game/config';
 import {
   createEmptyGrid,
   canPlaceShip,
   placeShipOnGrid,
   placeShipsRandomly,
   markSurroundingAsMiss
-} from './game/board.js';
-import { BotAI } from './game/ai.js';
+} from './game/board';
+import { BotAI } from './game/ai';
+import type { Coord, DockShip, GameState, Grid, Ship } from './game/types';
 import GameBoard from './components/GameBoard.vue';
 
 const bot = new BotAI();
 
-const gameState = ref('setup'); // setup, playerTurn, enemyTurn, gameOver
+const gameState = ref<GameState>('setup');
 const statusText = ref('');
-const playerGrid = ref([]);
-const enemyGrid = ref([]);
-const playerShips = ref([]);
-const enemyShips = ref([]);
+const playerGrid = ref<Grid>([]);
+const enemyGrid = ref<Grid>([]);
+const playerShips = ref<Ship[]>([]);
+const enemyShips = ref<Ship[]>([]);
 
-// Состояние ручной расстановки
 const isManualMode = ref(false);
-const dockShips = ref([]);
-const selectedDockIndex = ref(null);
+const dockShips = ref<DockShip[]>([]);
+const selectedDockIndex = ref<number | null>(null);
 const isVertical = ref(false);
-const hoverPos = ref(null);
+const hoverPos = ref<Coord | null>(null);
 
 const isPlacing = computed(() =>
   gameState.value === 'setup' && isManualMode.value && selectedDockIndex.value !== null
 );
 
-const placingLength = computed(() => {
-  if (!isPlacing.value) return null;
+const placingLength = computed<number | null>(() => {
+  if (!isPlacing.value || selectedDockIndex.value === null) return null;
   const ship = dockShips.value[selectedDockIndex.value];
   return ship && !ship.placed ? ship.length : null;
 });
 
-function setupGame() {
+function setupGame(): void {
   gameState.value = 'setup';
   isManualMode.value = false;
   bot.reset();
@@ -53,7 +53,7 @@ function setupGame() {
   statusText.value = 'Расставьте корабли (вручную или случайно) и нажмите «Начать игру»';
 }
 
-function randomizeShips() {
+function randomizeShips(): void {
   if (gameState.value !== 'setup') return;
   isManualMode.value = false;
   const pData = placeShipsRandomly();
@@ -62,7 +62,7 @@ function randomizeShips() {
   statusText.value = 'Корабли расставлены случайно. Нажмите «Начать игру».';
 }
 
-function startManualPlacement() {
+function startManualPlacement(): void {
   if (gameState.value !== 'setup') return;
   isManualMode.value = true;
   playerGrid.value = createEmptyGrid();
@@ -74,13 +74,13 @@ function startManualPlacement() {
   statusText.value = 'Выберите корабль сверху и кликните по своему полю (R — поворот)';
 }
 
-function toggleOrientation() {
+function toggleOrientation(): void {
   if (!isManualMode.value || gameState.value !== 'setup') return;
   isVertical.value = !isVertical.value;
 }
 
-function handleManualPlace(row, col) {
-  if (!isPlacing.value) return;
+function handleManualPlace(row: number, col: number): void {
+  if (!isPlacing.value || selectedDockIndex.value === null) return;
   const dockShip = dockShips.value[selectedDockIndex.value];
   if (!dockShip || dockShip.placed) return;
 
@@ -97,14 +97,14 @@ function handleManualPlace(row, col) {
   }
 }
 
-function startGame() {
+function startGame(): void {
   if (playerShips.value.length !== SHIPS_CONFIG.length) return;
   gameState.value = 'playerTurn';
   isManualMode.value = false;
   statusText.value = 'Игра началась! Стреляйте по полю противника.';
 }
 
-function handlePlayerShot(r, c) {
+function handlePlayerShot(r: number, c: number): void {
   if (gameState.value !== 'playerTurn') return;
   const cell = enemyGrid.value[r][c];
   if (cell === 'miss' || (cell && cell.hit)) return;
@@ -112,7 +112,10 @@ function handlePlayerShot(r, c) {
   if (cell && typeof cell === 'object') {
     cell.hit = true;
     const ship = enemyShips.value[cell.shipIndex];
-    if (ship.cells.every(pos => enemyGrid.value[pos.r][pos.c].hit)) {
+    if (ship.cells.every(pos => {
+      const targetCell = enemyGrid.value[pos.r][pos.c];
+      return typeof targetCell === 'object' && targetCell !== null && targetCell.hit;
+    })) {
       ship.sunk = true;
       markSurroundingAsMiss(enemyGrid.value, ship);
       statusText.value = 'Убил! Ваш ход продолжается.';
@@ -131,7 +134,7 @@ function handlePlayerShot(r, c) {
   }
 }
 
-function handleEnemyTurn() {
+function handleEnemyTurn(): void {
   if (gameState.value !== 'enemyTurn') return;
 
   const { r, c } = bot.getNextShot(playerGrid.value);
@@ -140,7 +143,10 @@ function handleEnemyTurn() {
   if (cell && typeof cell === 'object') {
     cell.hit = true;
     const ship = playerShips.value[cell.shipIndex];
-    if (ship.cells.every(pos => playerGrid.value[pos.r][pos.c].hit)) {
+    if (ship.cells.every(pos => {
+      const targetCell = playerGrid.value[pos.r][pos.c];
+      return typeof targetCell === 'object' && targetCell !== null && targetCell.hit;
+    })) {
       ship.sunk = true;
       bot.reset();
       markSurroundingAsMiss(playerGrid.value, ship);
@@ -162,14 +168,14 @@ function handleEnemyTurn() {
   }
 }
 
-function endGame(playerWon) {
+function endGame(playerWon: boolean): void {
   gameState.value = 'gameOver';
   statusText.value = playerWon
     ? '🎉 Победа! Вы потопили весь флот противника!'
     : '💥 Поражение! Ваш флот уничтожен.';
 }
 
-function onKeyDown(e) {
+function onKeyDown(e: KeyboardEvent): void {
   if (e.code === 'KeyR') toggleOrientation();
 }
 

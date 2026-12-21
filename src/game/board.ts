@@ -1,10 +1,17 @@
-import { SIZE, SHIPS_CONFIG } from './config.js';
+import { SIZE, SHIPS_CONFIG } from './config';
+import type { Coord, Grid, Ship } from './types';
 
-export function createEmptyGrid() {
-  return Array.from({ length: SIZE }, () => Array(SIZE).fill(null));
+export function createEmptyGrid(): Grid {
+  return Array.from({ length: SIZE }, () => Array<null>(SIZE).fill(null));
 }
 
-export function canPlaceShip(grid, row, col, length, isVertical) {
+export function canPlaceShip(
+  grid: Grid,
+  row: number,
+  col: number,
+  length: number,
+  isVertical: boolean
+): boolean {
   for (let i = 0; i < length; i++) {
     const r = isVertical ? row + i : row;
     const c = isVertical ? col : col + i;
@@ -23,8 +30,15 @@ export function canPlaceShip(grid, row, col, length, isVertical) {
   return true;
 }
 
-export function placeShipOnGrid(grid, ships, row, col, length, isVertical) {
-  const shipCells = [];
+export function placeShipOnGrid(
+  grid: Grid,
+  ships: Ship[],
+  row: number,
+  col: number,
+  length: number,
+  isVertical: boolean
+): void {
+  const shipCells: Coord[] = [];
   const shipIndex = ships.length;
 
   for (let i = 0; i < length; i++) {
@@ -37,9 +51,9 @@ export function placeShipOnGrid(grid, ships, row, col, length, isVertical) {
   ships.push({ cells: shipCells, sunk: false });
 }
 
-export function placeShipsRandomly() {
+export function placeShipsRandomly(): { grid: Grid; ships: Ship[] } {
   const grid = createEmptyGrid();
-  const ships = [];
+  const ships: Ship[] = [];
 
   for (const length of SHIPS_CONFIG) {
     let placed = false;
@@ -58,7 +72,7 @@ export function placeShipsRandomly() {
   return { grid, ships };
 }
 
-export function markSurroundingAsMiss(grid, ship) {
+export function markSurroundingAsMiss(grid: Grid, ship: Ship): void {
   for (const { r, c } of ship.cells) {
     for (let dr = -1; dr <= 1; dr++) {
       for (let dc = -1; dc <= 1; dc++) {
