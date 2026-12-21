@@ -1,121 +1,102 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted } from 'vue';
-import { SHIPS_CONFIG } from './game/config';
-import {
-  createEmptyGrid,
-  canPlaceShip,
-  placeShipOnGrid,
-  placeShipsRandomly,
-  markSurroundingAsMiss
-} from './game/board';
+import { ref, onMounted } from 'vue';
+import { createEmptyGrid, placeShipsRandomly, markSurroundingAsMiss } from './game/board';
 import { BotAI } from './game/ai';
-import type { Coord, DockShip, GameState, Grid, Ship } from './game/types';
+import type { GameAction } from './game/firebaseNetwork';
+import type { GameState, Grid, Ship } from './game/types';
+import { useShipPlacement } from './composables/useShipPlacement';
+import { useOnlineRoom } from './composables/useOnlineRoom';
 import GameBoard from './components/GameBoard.vue';
+import MultiplayerHeader from './components/MultiplayerHeader.vue';
+import SetupControls from './components/SetupControls.vue';
 
+const DB_URL = import.meta.env.VITE_FIREBASE_DB_URL as string;
 const bot = new BotAI();
 
+const gameMode = ref<'bot' | 'online'>('bot');
 const gameState = ref<GameState>('setup');
 const statusText = ref('');
-const playerGrid = ref<Grid>([]);
 const enemyGrid = ref<Grid>([]);
-const playerShips = ref<Ship[]>([]);
 const enemyShips = ref<Ship[]>([]);
+const awaitingShotResponse = ref(false);
 
-const isManualMode = ref(false);
-const dockShips = ref<DockShip[]>([]);
-const selectedDockIndex = ref<number | null>(null);
-const isVertical = ref(false);
-const hoverPos = ref<Coord | null>(null);
-
-const isPlacing = computed(() =>
-  gameState.value === 'setup' && isManualMode.value && selectedDockIndex.value !== null
-);
-
-const placingLength = computed<number | null>(() => {
-  if (!isPlacing.value || selectedDockIndex.value === null) return null;
-  const ship = dockShips.value[selectedDockIndex.value];
-  return ship && !ship.placed ? ship.length : null;
+const online = useOnlineRoom(DB_URL, {
+  onRoomReady: (role, code) => {
+    gameMode.value = 'online';
+    gameState.value = 'setup';
+    placement.resetRandomly(true);
+    enemyGrid.value = createEmptyGrid();
+    enemyShips.value = [];
+    statusText.value =
+      role === 'host'
+        ? `Комната ${code} создана! Отправьте ссылку другу и расставьте флот.`
+        : `Вы в комнате ${code}! Расставьте корабли и нажмите «Готов к бою».`;
+  },
+  onMatchStart: (firstTurn) => {
+    placement.isManualMode.value = false;
+    gameState.value = firstTurn === online.myRole.value ? 'playerTurn' : 'enemyTurn';
+    statusText.value =
+      gameState.value === 'playerTurn'
+        ? 'Бой начался! Ваш первый ход.'
+        : 'Бой начался! Ожидание выстрела соперника...';
+  },
+  onIncomingAction: handleIncomingOnlineAction,
+  onStatus: (text) => (statusText.value = text)
 });
 
-function setupGame(): void {
+const placement = useShipPlacement(gameState, online.isMyReady, (text) => (statusText.value = text));
+
+function switchToBotMode(): void {
+  online.leaveRoom();
+  gameMode.value = 'bot';
   gameState.value = 'setup';
-  isManualMode.value = false;
+  awaitingShotResponse.value = false;
   bot.reset();
 
-  const pData = placeShipsRandomly();
-  playerGrid.value = pData.grid;
-  playerShips.value = pData.ships;
-
+  placement.resetRandomly(true);
   const eData = placeShipsRandomly();
   enemyGrid.value = eData.grid;
   enemyShips.value = eData.ships;
-
-  statusText.value = 'Расставьте корабли (вручную или случайно) и нажмите «Начать игру»';
+  statusText.value = 'Режим против бота. Расставьте корабли и нажмите «Начать игру».';
 }
 
-function randomizeShips(): void {
-  if (gameState.value !== 'setup') return;
-  isManualMode.value = false;
-  const pData = placeShipsRandomly();
-  playerGrid.value = pData.grid;
-  playerShips.value = pData.ships;
-  statusText.value = 'Корабли расставлены случайно. Нажмите «Начать игру».';
-}
+async function startGame(): Promise<void> {
+  if (!placement.isFleetReady.value) return;
+  placement.isManualMode.value = false;
 
-function startManualPlacement(): void {
-  if (gameState.value !== 'setup') return;
-  isManualMode.value = true;
-  playerGrid.value = createEmptyGrid();
-  playerShips.value = [];
-  dockShips.value = SHIPS_CONFIG.map((length, id) => ({ id, length, placed: false }));
-  selectedDockIndex.value = 0;
-  isVertical.value = false;
-  hoverPos.value = null;
-  statusText.value = 'Выберите корабль сверху и кликните по своему полю (R — поворот)';
-}
-
-function toggleOrientation(): void {
-  if (!isManualMode.value || gameState.value !== 'setup') return;
-  isVertical.value = !isVertical.value;
-}
-
-function handleManualPlace(row: number, col: number): void {
-  if (!isPlacing.value || selectedDockIndex.value === null) return;
-  const dockShip = dockShips.value[selectedDockIndex.value];
-  if (!dockShip || dockShip.placed) return;
-
-  if (!canPlaceShip(playerGrid.value, row, col, dockShip.length, isVertical.value)) return;
-
-  placeShipOnGrid(playerGrid.value, playerShips.value, row, col, dockShip.length, isVertical.value);
-  dockShip.placed = true;
-
-  const nextIndex = dockShips.value.findIndex(s => !s.placed);
-  selectedDockIndex.value = nextIndex !== -1 ? nextIndex : null;
-
-  if (selectedDockIndex.value === null) {
-    statusText.value = 'Все корабли расставлены! Нажмите «Начать игру».';
+  if (gameMode.value === 'bot') {
+    gameState.value = 'playerTurn';
+    statusText.value = 'Игра началась! Стреляйте по полю противника.';
+  } else {
+    await online.confirmReady();
   }
 }
 
-function startGame(): void {
-  if (playerShips.value.length !== SHIPS_CONFIG.length) return;
-  gameState.value = 'playerTurn';
-  isManualMode.value = false;
-  statusText.value = 'Игра началась! Стреляйте по полю противника.';
-}
-
-function handlePlayerShot(r: number, c: number): void {
-  if (gameState.value !== 'playerTurn') return;
+async function handlePlayerShot(r: number, c: number): Promise<void> {
+  if (gameState.value !== 'playerTurn' || awaitingShotResponse.value) return;
   const cell = enemyGrid.value[r][c];
   if (cell === 'miss' || (cell && cell.hit)) return;
 
+  if (gameMode.value === 'bot') {
+    handleBotModeShot(r, c);
+  } else if (online.roomInstance.value) {
+    awaitingShotResponse.value = true;
+    statusText.value = 'Выстрел отправлен...';
+    await online.roomInstance.value.sendShot(r, c);
+  }
+}
+
+function handleBotModeShot(r: number, c: number): void {
+  const cell = enemyGrid.value[r][c];
   if (cell && typeof cell === 'object') {
     cell.hit = true;
     const ship = enemyShips.value[cell.shipIndex];
-    if (ship.cells.every(pos => {
-      const targetCell = enemyGrid.value[pos.r][pos.c];
-      return typeof targetCell === 'object' && targetCell !== null && targetCell.hit;
-    })) {
+    const isSunk = ship.cells.every(pos => {
+      const target = enemyGrid.value[pos.r][pos.c];
+      return typeof target === 'object' && target !== null && target.hit;
+    });
+
+    if (isSunk) {
       ship.sunk = true;
       markSurroundingAsMiss(enemyGrid.value, ship);
       statusText.value = 'Убил! Ваш ход продолжается.';
@@ -123,116 +104,193 @@ function handlePlayerShot(r: number, c: number): void {
       statusText.value = 'Попадание! Стреляйте ещё раз.';
     }
 
-    if (enemyShips.value.every(s => s.sunk)) {
-      endGame(true);
-    }
+    if (enemyShips.value.every(s => s.sunk)) endGame(true);
   } else {
     enemyGrid.value[r][c] = 'miss';
     gameState.value = 'enemyTurn';
     statusText.value = 'Мимо! Ход противника...';
-    setTimeout(handleEnemyTurn, 600);
+    setTimeout(handleBotTurn, 600);
   }
 }
 
-function handleEnemyTurn(): void {
+function handleBotTurn(): void {
   if (gameState.value !== 'enemyTurn') return;
-
-  const { r, c } = bot.getNextShot(playerGrid.value);
-  const cell = playerGrid.value[r][c];
+  const { r, c } = bot.getNextShot(placement.playerGrid.value);
+  const cell = placement.playerGrid.value[r][c];
 
   if (cell && typeof cell === 'object') {
     cell.hit = true;
-    const ship = playerShips.value[cell.shipIndex];
-    if (ship.cells.every(pos => {
-      const targetCell = playerGrid.value[pos.r][pos.c];
-      return typeof targetCell === 'object' && targetCell !== null && targetCell.hit;
-    })) {
+    const ship = placement.playerShips.value[cell.shipIndex];
+    const isSunk = ship.cells.every(pos => {
+      const target = placement.playerGrid.value[pos.r][pos.c];
+      return typeof target === 'object' && target !== null && target.hit;
+    });
+
+    if (isSunk) {
       ship.sunk = true;
       bot.reset();
-      markSurroundingAsMiss(playerGrid.value, ship);
+      markSurroundingAsMiss(placement.playerGrid.value, ship);
       statusText.value = 'Противник потопил ваш корабль!';
     } else {
       statusText.value = 'Противник попал в ваш корабль!';
       bot.registerHit(r, c);
     }
 
-    if (playerShips.value.every(s => s.sunk)) {
-      endGame(false);
-    } else {
-      setTimeout(handleEnemyTurn, 700);
-    }
+    if (placement.playerShips.value.every(s => s.sunk)) endGame(false);
+    else setTimeout(handleBotTurn, 700);
   } else {
-    playerGrid.value[r][c] = 'miss';
+    placement.playerGrid.value[r][c] = 'miss';
     gameState.value = 'playerTurn';
     statusText.value = 'Противник промахнулся. Ваш ход!';
   }
 }
 
+async function handleIncomingOnlineAction(action: GameAction): Promise<void> {
+  const room = online.roomInstance.value;
+  if (!room) return;
+
+  if (action.type === 'SHOT' && action.r !== undefined && action.c !== undefined) {
+    const { r, c } = action;
+    const cell = placement.playerGrid.value[r][c];
+
+    if (cell && typeof cell === 'object') {
+      cell.hit = true;
+      const ship = placement.playerShips.value[cell.shipIndex];
+      const isSunk = ship.cells.every(pos => {
+        const target = placement.playerGrid.value[pos.r][pos.c];
+        return typeof target === 'object' && target !== null && target.hit;
+      });
+
+      if (isSunk) {
+        ship.sunk = true;
+        markSurroundingAsMiss(placement.playerGrid.value, ship);
+        const allSunk = placement.playerShips.value.every(s => s.sunk);
+        await room.sendShotResult(r, c, 'sunk', ship.cells, allSunk);
+        if (allSunk) endGame(false);
+        else statusText.value = 'Соперник потопил ваш корабль! Его ход продолжается...';
+      } else {
+        await room.sendShotResult(r, c, 'hit');
+        statusText.value = 'Соперник попал в ваш корабль! Его ход продолжается...';
+      }
+    } else {
+      placement.playerGrid.value[r][c] = 'miss';
+      await room.sendShotResult(r, c, 'miss');
+      gameState.value = 'playerTurn';
+      statusText.value = 'Соперник промахнулся! Ваш ход.';
+    }
+  }
+
+  if (action.type === 'RESULT' && action.r !== undefined && action.c !== undefined) {
+    const { r, c, outcome, sunkCells, isGameOver } = action;
+    awaitingShotResponse.value = false;
+
+    if (outcome === 'miss') {
+      enemyGrid.value[r][c] = 'miss';
+      gameState.value = 'enemyTurn';
+      statusText.value = 'Мимо! Ход соперника...';
+    } else if (outcome === 'hit') {
+      enemyGrid.value[r][c] = { shipIndex: -1, hit: true };
+      gameState.value = 'playerTurn';
+      statusText.value = 'Попадание! Стреляйте ещё раз.';
+    } else if (outcome === 'sunk' && sunkCells) {
+      const sunkShip: Ship = { cells: sunkCells, sunk: true };
+      const idx = enemyShips.value.push(sunkShip) - 1;
+      for (const pos of sunkCells) {
+        enemyGrid.value[pos.r][pos.c] = { shipIndex: idx, hit: true };
+      }
+      markSurroundingAsMiss(enemyGrid.value, sunkShip);
+
+      if (isGameOver) endGame(true);
+      else {
+        gameState.value = 'playerTurn';
+        statusText.value = 'Убил! Ваш ход продолжается.';
+      }
+    }
+  }
+}
+
 function endGame(playerWon: boolean): void {
   gameState.value = 'gameOver';
+  awaitingShotResponse.value = false;
   statusText.value = playerWon
     ? '🎉 Победа! Вы потопили весь флот противника!'
     : '💥 Поражение! Ваш флот уничтожен.';
 }
 
-function onKeyDown(e: KeyboardEvent): void {
-  if (e.code === 'KeyR') toggleOrientation();
+async function restartGame(): Promise<void> {
+  if (gameMode.value === 'bot') {
+    switchToBotMode();
+  } else {
+    gameState.value = 'setup';
+    placement.resetRandomly(true);
+    enemyGrid.value = createEmptyGrid();
+    enemyShips.value = [];
+    await online.resetForRematch();
+    statusText.value = 'Новая партия! Расставьте флот и нажмите «Готов к бою».';
+  }
 }
 
 onMounted(() => {
-  setupGame();
-  window.addEventListener('keydown', onKeyDown);
-});
-
-onUnmounted(() => {
-  window.removeEventListener('keydown', onKeyDown);
+  const roomParam = new URLSearchParams(window.location.search).get('room');
+  if (roomParam) {
+    online.joinRoom(roomParam, () => gameState.value === 'setup');
+  } else {
+    switchToBotMode();
+  }
 });
 </script>
 
 <template>
   <h1>Морской бой</h1>
+
+  <MultiplayerHeader
+    :game-mode="gameMode"
+    :game-state="gameState"
+    :room-id="online.roomId.value"
+    :my-role="online.myRole.value"
+    :is-guest-joined="online.isGuestJoined.value"
+    :is-opponent-ready="online.isOpponentReady.value"
+    :copied-link="online.copiedLink.value"
+    @select-bot="switchToBotMode"
+    @create-room="online.createRoom(() => gameState === 'setup')"
+    @join-room="(code) => online.joinRoom(code, () => gameState === 'setup')"
+    @copy-link="online.copyInviteLink"
+  />
+
   <div id="status">{{ statusText }}</div>
 
-  <div class="controls">
-    <template v-if="gameState === 'setup'">
-      <button @click="randomizeShips">Случайная расстановка</button>
-      <button @click="startManualPlacement">Ручная расстановка</button>
-      <button v-if="isPlacing" @click="toggleOrientation">
-        Повернуть ({{ isVertical ? 'Вертикально' : 'Горизонтально' }})
-      </button>
-      <button :disabled="playerShips.length !== SHIPS_CONFIG.length" @click="startGame">
-        Начать игру
-      </button>
-    </template>
-    <button v-if="gameState === 'gameOver'" @click="setupGame">Новая игра</button>
-  </div>
-
-  <div v-if="isManualMode" class="ship-dock">
-    <div
-      v-for="(ship, idx) in dockShips"
-      :key="ship.id"
-      class="dock-item"
-      :class="{ placed: ship.placed, selected: idx === selectedDockIndex && !ship.placed }"
-      @click="!ship.placed && (selectedDockIndex = idx)"
-    >
-      <div v-for="n in ship.length" :key="n" class="dock-cell"></div>
-    </div>
-  </div>
+  <SetupControls
+    :game-mode="gameMode"
+    :game-state="gameState"
+    :is-my-ready="online.isMyReady.value"
+    :is-placing="placement.isPlacing.value"
+    :is-vertical="placement.isVertical.value"
+    :is-fleet-ready="placement.isFleetReady.value"
+    :is-manual-mode="placement.isManualMode.value"
+    :dock-ships="placement.dockShips.value"
+    :selected-dock-index="placement.selectedDockIndex.value"
+    @randomize="placement.resetRandomly()"
+    @manual="placement.startManual"
+    @rotate="placement.toggleOrientation"
+    @start="startGame"
+    @restart="restartGame"
+    @select-dock="placement.selectDockShip"
+  />
 
   <div class="boards-container">
     <GameBoard
       title="Ваш флот"
-      :grid="playerGrid"
-      :ships="playerShips"
+      :grid="placement.playerGrid.value"
+      :ships="placement.playerShips.value"
       :is-enemy="false"
-      :is-placing="isPlacing"
-      :hover-pos="hoverPos"
-      :placing-length="placingLength"
-      :is-vertical="isVertical"
-      @hover="(r, c) => (hoverPos = { r, c })"
-      @leave="hoverPos = null"
-      @place="handleManualPlace"
-      @rotate="toggleOrientation"
+      :is-placing="placement.isPlacing.value"
+      :hover-pos="placement.hoverPos.value"
+      :placing-length="placement.placingLength.value"
+      :is-vertical="placement.isVertical.value"
+      @hover="(r, c) => (placement.hoverPos.value = { r, c })"
+      @leave="placement.hoverPos.value = null"
+      @place="placement.handlePlace"
+      @rotate="placement.toggleOrientation"
     />
     <GameBoard
       title="Флот противника"
@@ -243,3 +301,4 @@ onUnmounted(() => {
     />
   </div>
 </template>
+
