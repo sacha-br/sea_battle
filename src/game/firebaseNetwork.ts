@@ -116,21 +116,19 @@ export class FirebaseRoom {
     this.disconnect();
     this.eventSource = new EventSource(this.roomUrl);
 
-    const handleEvent = (e: MessageEvent) => {
+    this.eventSource.addEventListener('put', (e: MessageEvent) => {
       if (!e.data || e.data === 'null') return;
       const parsed = JSON.parse(e.data);
-      // Firebase SSE оборачивает ответ в { path: "...", data: ... }
-      const roomData: RoomData = parsed.path === '/' ? parsed.data : null;
-      if (!roomData) {
-        // При частичном патче запрашиваем актуальное состояние комнаты
+      if (parsed.path === '/' && parsed.data) {
+        this.processRoomState(parsed.data as RoomData, onUpdate);
+      } else {
         this.fetchCurrent(onUpdate);
-        return;
       }
-      this.processRoomState(roomData, onUpdate);
-    };
+    });
 
-    this.eventSource.addEventListener('put', handleEvent);
-    this.eventSource.addEventListener('patch', handleEvent);
+    this.eventSource.addEventListener('patch', () => {
+      this.fetchCurrent(onUpdate);
+    });
   }
 
   private async fetchCurrent(onUpdate: (data: RoomData, incomingAction?: GameAction) => void): Promise<void> {
