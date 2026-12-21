@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Морской бой</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+  <h1>Морской бой</h1>
+  <div id="status">Расставьте корабли и нажмите «Начать игру»</div>
+
+  <div class="controls">
+    <button id="btn-randomize">Случайная расстановка</button>
+    <button id="btn-start">Начать игру</button>
+    <button id="btn-restart" hidden>Новая игра</button>
+  </div>
+
+  <div class="boards-container">
+    <div class="board-wrapper">
+      <div class="board-title">Ваш флот</div>
+      <div id="player-board" class="grid"></div>
+    </div>
+    <div class="board-wrapper">
+      <div class="board-title">Флот противника</div>
+      <div id="enemy-board" class="grid"></div>
+    </div>
+  </div>
+
+  <script src="script.js"></script>
+</body>
+</html>
