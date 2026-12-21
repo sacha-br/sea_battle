@@ -1,23 +1,23 @@
-import { SIZE } from './config.js';
+import { SIZE } from './config';
+import type { Coord, Grid } from './types';
 
 export class BotAI {
-  constructor() {
+  private targets: Coord[] = [];
+
+  reset(): void {
     this.targets = [];
   }
 
-  reset() {
-    this.targets = [];
-  }
-
-  getNextShot(playerGrid) {
+  getNextShot(playerGrid: Grid): Coord {
     while (this.targets.length > 0) {
-      const target = this.targets.shift();
+      const target = this.targets.shift()!;
       if (this.isValidTarget(playerGrid, target.r, target.c)) {
         return target;
       }
     }
 
-    let r, c;
+    let r: number;
+    let c: number;
     do {
       r = Math.floor(Math.random() * SIZE);
       c = Math.floor(Math.random() * SIZE);
@@ -26,7 +26,7 @@ export class BotAI {
     return { r, c };
   }
 
-  registerHit(r, c) {
+  registerHit(r: number, c: number): void {
     this.targets.push(
       { r: r - 1, c },
       { r: r + 1, c },
@@ -35,7 +35,7 @@ export class BotAI {
     );
   }
 
-  isValidTarget(grid, r, c) {
+  private isValidTarget(grid: Grid, r: number, c: number): boolean {
     if (r < 0 || r >= SIZE || c < 0 || c >= SIZE) return false;
     const cell = grid[r][c];
     if (cell === 'miss') return false;
