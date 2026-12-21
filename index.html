@@ -13,9 +13,13 @@
 
   <div class="controls">
     <button id="btn-randomize">Случайная расстановка</button>
+    <button id="btn-manual">Ручная расстановка</button>
+    <button id="btn-rotate" hidden>Повернуть (Горизонтально)</button>
     <button id="btn-start">Начать игру</button>
     <button id="btn-restart" hidden>Новая игра</button>
   </div>
+
+  <div id="ship-dock" class="ship-dock" hidden></div>
 
   <div class="boards-container">
     <div class="board-wrapper">
@@ -28,6 +32,6 @@
     </div>
   </div>
 
-  <script src="script.js"></script>
+  <script type="module" src="js/main.js"></script>
 </body>
 </html>
