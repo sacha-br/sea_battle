@@ -1,4 +1,4 @@
-import type { Coord } from './types';
+import type { Coord, RuleSet } from './types';
 
 export type PlayerRole = 'host' | 'guest';
 
@@ -6,7 +6,7 @@ export type ShotOutcome = 'miss' | 'hit' | 'sunk';
 
 export interface GameAction {
   id: string;
-  type: 'SHOT' | 'RESULT' | 'REMATCH';
+  type: 'SHOT' | 'RESULT' | 'MOVE' | 'REMATCH';
   from: PlayerRole;
   r?: number;
   c?: number;
@@ -16,6 +16,7 @@ export interface GameAction {
 }
 
 export interface RoomData {
+  ruleSet?: RuleSet;
   hostReady?: boolean;
   guestJoined?: boolean;
   guestReady?: boolean;
@@ -40,8 +41,9 @@ export class FirebaseRoom {
     return `${this.baseUrl}/rooms/${this.roomId}.json`;
   }
 
-  async createRoom(): Promise<void> {
+  async createRoom(ruleSet: RuleSet = 'classic'): Promise<void> {
     const initial: RoomData = {
+      ruleSet,
       hostReady: false,
       guestJoined: false,
       guestReady: false,
@@ -54,13 +56,13 @@ export class FirebaseRoom {
     });
   }
 
-  async joinRoom(): Promise<boolean> {
+  async joinRoom(): Promise<RoomData | null> {
     const res = await fetch(this.roomUrl);
     const data = (await res.json()) as RoomData | null;
-    if (!data) return false;
+    if (!data) return null;
 
     await this.patchRoom({ guestJoined: true });
-    return true;
+    return data;
   }
 
   async setReady(ready: boolean): Promise<void> {
@@ -77,6 +79,19 @@ export class FirebaseRoom {
       c
     };
     await this.patchRoom({ lastAction: action });
+  }
+
+  async sendShipMoved(): Promise<void> {
+    const nextTurn: PlayerRole = this.role === 'host' ? 'guest' : 'host';
+    const action: GameAction = {
+      id: crypto.randomUUID(),
+      type: 'MOVE',
+      from: this.role
+    };
+    await this.patchRoom({
+      turn: nextTurn,
+      lastAction: action
+    });
   }
 
   async resetRoom(): Promise<void> {

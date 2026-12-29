@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import { SIZE, LETTERS } from '../game/config';
-import { canPlaceShip } from '../game/board';
+import { canPlaceShip, isShipIntact } from '../game/board';
 import type { CellValue, Coord, Grid, Ship } from '../game/types';
 
 const props = defineProps<{
@@ -13,6 +13,8 @@ const props = defineProps<{
   hoverPos?: Coord | null;
   placingLength?: number | null;
   isVertical?: boolean;
+  selectedShipIndex?: number | null;
+  canSelectShips?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -21,6 +23,7 @@ const emit = defineEmits<{
   hover: [r: number, c: number];
   leave: [];
   rotate: [];
+  selectShip: [shipIndex: number];
 }>();
 
 const previewMap = computed(() => {
@@ -47,7 +50,18 @@ function getCellClasses(r: number, c: number, cellData: CellValue): string[] {
   if (cellData === 'miss') {
     classes.push('miss');
   } else if (typeof cellData === 'object' && cellData !== null) {
-    if (!props.isEnemy) classes.push('ship');
+    if (!props.isEnemy) {
+      classes.push('ship');
+
+      const ship = props.ships[cellData.shipIndex];
+      if (props.canSelectShips && ship && isShipIntact(props.grid, ship)) {
+        classes.push('selectable-ship');
+      }
+      if (cellData.shipIndex === props.selectedShipIndex) {
+        classes.push('selected-ship');
+      }
+    }
+
     if (cellData.hit) {
       classes.push('hit');
       if (props.ships[cellData.shipIndex]?.sunk) {
@@ -63,8 +77,16 @@ function getCellClasses(r: number, c: number, cellData: CellValue): string[] {
 }
 
 function handleCellClick(r: number, c: number): void {
-  if (props.isEnemy) emit('shot', r, c);
-  else if (props.isPlacing) emit('place', r, c);
+  if (props.isEnemy) {
+    emit('shot', r, c);
+  } else if (props.isPlacing) {
+    emit('place', r, c);
+  } else if (props.canSelectShips) {
+    const cell = props.grid[r][c];
+    if (typeof cell === 'object' && cell !== null) {
+      emit('selectShip', cell.shipIndex);
+    }
+  }
 }
 </script>
 

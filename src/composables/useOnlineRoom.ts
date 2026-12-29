@@ -1,21 +1,22 @@
-import { ref, computed, onUnmounted } from 'vue';
+import { ref, shallowRef, computed, onUnmounted } from 'vue';
 import {
   FirebaseRoom,
   type GameAction,
   type PlayerRole,
   type RoomData
 } from '../game/firebaseNetwork';
+import type { RuleSet } from '../game/types';
 
 export function useOnlineRoom(
   databaseURL: string,
   callbacks: {
-    onRoomReady: (role: PlayerRole, code: string) => void;
+    onRoomReady: (role: PlayerRole, code: string, ruleSet: RuleSet) => void;
     onMatchStart: (firstTurn: PlayerRole) => void;
     onIncomingAction: (action: GameAction) => void;
     onStatus: (text: string) => void;
   }
 ) {
-  const roomInstance = ref<FirebaseRoom | null>(null);
+  const roomInstance = shallowRef<FirebaseRoom | null>(null);
   const roomId = ref('');
   const myRole = ref<PlayerRole>('host');
   const isMyReady = ref(false);
@@ -53,7 +54,10 @@ export function useOnlineRoom(
     });
   }
 
-  async function createRoom(isSetupPhase: () => boolean): Promise<boolean> {
+  async function createRoom(
+    ruleSet: RuleSet,
+    isSetupPhase: () => boolean
+  ): Promise<boolean> {
     if (!databaseURL) {
       callbacks.onStatus('Ошибка: не задан VITE_FIREBASE_DB_URL в настройках проекта.');
       return false;
@@ -64,7 +68,7 @@ export function useOnlineRoom(
     const room = new FirebaseRoom(databaseURL, code, 'host');
 
     callbacks.onStatus('Создание комнаты...');
-    await room.createRoom();
+    await room.createRoom(ruleSet);
 
     myRole.value = 'host';
     roomId.value = code;
@@ -74,7 +78,7 @@ export function useOnlineRoom(
     isGuestJoined.value = false;
 
     updateUrlQuery(code);
-    callbacks.onRoomReady('host', code);
+    callbacks.onRoomReady('host', code, ruleSet);
     subscribe(room, isSetupPhase);
     return true;
   }
@@ -91,12 +95,14 @@ export function useOnlineRoom(
     const room = new FirebaseRoom(databaseURL, code, 'guest');
     callbacks.onStatus(`Подключение к комнате ${code}...`);
 
-    const exists = await room.joinRoom();
-    if (!exists) {
+    const roomData = await room.joinRoom();
+    if (!roomData) {
       callbacks.onStatus(`Комната ${code} не найдена. Проверьте код или создайте новую.`);
       updateUrlQuery(null);
       return false;
     }
+
+    const roomRuleSet: RuleSet = roomData.ruleSet || 'classic';
 
     myRole.value = 'guest';
     roomId.value = code;
@@ -106,7 +112,7 @@ export function useOnlineRoom(
     isGuestJoined.value = true;
 
     updateUrlQuery(code);
-    callbacks.onRoomReady('guest', code);
+    callbacks.onRoomReady('guest', code, roomRuleSet);
     subscribe(room, isSetupPhase);
     return true;
   }

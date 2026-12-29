@@ -39,7 +39,7 @@ h1 {
   color: var(--accent);
 }
 
-/* --- Панель выбора режима и онлайн-комнаты --- */
+/* --- Панель выбора режима, правил и онлайн-комнаты --- */
 
 .mode-bar {
   display: flex;
@@ -48,6 +48,27 @@ h1 {
   flex-wrap: wrap;
   justify-content: center;
   align-items: center;
+}
+
+.rule-select {
+  background: var(--panel);
+  border: 1px solid #475569;
+  color: var(--text);
+  padding: 9px 12px;
+  border-radius: 6px;
+  font-size: 0.95rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.rule-select:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.rule-select:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 
 .mode-bar button.active {
@@ -140,6 +161,21 @@ button:disabled {
 button.btn-secondary {
   background: #475569;
   color: var(--text);
+}
+
+/* --- Панель управления сдвигом в режиме «Манёвр» --- */
+
+.maneuver-controls {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: center;
+  background: var(--panel);
+  border: 1px solid #facc15;
+  padding: 10px 16px;
+  border-radius: 8px;
+  margin-bottom: 16px;
+  flex-wrap: wrap;
 }
 
 /* --- Док для ручной расстановки кораблей --- */
@@ -251,6 +287,20 @@ button.btn-secondary {
 
 .cell.ship {
   background: var(--ship);
+}
+
+.cell.selectable-ship {
+  cursor: pointer;
+}
+
+.cell.selectable-ship:hover {
+  background: #94a3b8;
+}
+
+.cell.selected-ship {
+  outline: 2px solid #facc15;
+  background: #ca8a04 !important;
+  cursor: pointer;
 }
 
 .cell.preview-valid {

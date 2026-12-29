@@ -1,3 +1,6 @@
+export type RuleSet = 'classic' | 'maneuver';
+export type MoveDirection = 'up' | 'down' | 'left' | 'right';
+
 export interface Coord {
   r: number;
   c: number;
